@@ -65,3 +65,30 @@ async function visitasCargar() {
   $('vi_p').innerHTML = grilla('g_vip', [{ t: 'Código', k: 'codigo', cls: 'mono' }, { t: 'Producto', k: 'producto' }, { t: 'Vistas', k: 'vistas', f: 'n', cls: 'tr' }, { t: 'Personas', k: 'personas', f: 'n', cls: 'tr' }], r.productos || [], { vacio: 'Sin datos todavía' });
   $('vi_c').innerHTML = grilla('g_vic', [{ t: 'Categoría', k: 'categoria' }, { t: 'Vistas', k: 'vistas', f: 'n', cls: 'tr' }, { t: 'Personas', k: 'personas', f: 'n', cls: 'tr' }], r.categorias || [], { vacio: 'Sin datos todavía' });
 }
+
+
+/* ---------- Opiniones de la tienda (solo dueño) ---------- */
+PAGINAS.resenas = async () => {
+  pagina({ titulo: 'Opiniones de la tienda', icono: 'star', sub: 'Lo que escriben los visitantes en la página. Las que tienen palabras no permitidas se rechazan solas; las demás se publican y podés ocultarlas.',
+    cuerpo: `<div class="panel mb3">${barraFiltros([{ k: 'estado', t: 'sel', l: 'Estado', op: [['publicada', 'Publicadas'], ['oculta', 'Ocultas'], ['rechazada', 'Rechazadas por palabras']] }], resenasCargar)}</div>
+      <div class="grid-4 mb3" id="re_k"></div><div class="panel"><div id="re_t"></div></div>` });
+  await resenasCargar();
+};
+async function resenasCargar() {
+  const f = leerFiltros(); const r = await rpc('resenas_admin', { p_estado: f.estado || null }); const k = r.resumen || {};
+  const est = n => '★'.repeat(n) + '☆'.repeat(5 - n);
+  $('re_k').innerHTML = kpi('Publicadas', fmtN(k.publicadas || 0), 'se ven en la tienda', 'g') + kpi('Promedio', k.promedio ? String(k.promedio).replace('.', ',') + ' ★' : '—', 'de las publicadas', 'b')
+    + kpi('Ocultas', fmtN(k.ocultas || 0), 'las ocultaste vos', '') + kpi('Rechazadas', fmtN(k.rechazadas || 0), 'tenían palabras no permitidas', 'r');
+  const its = r.items || [];
+  const etq = { publicada: '<span class="badge bg">Publicada</span>', oculta: '<span class="badge ba">Oculta</span>', rechazada: '<span class="badge br">Rechazada</span>' };
+  $('re_t').innerHTML = `<div class="tw"><table><thead><tr><th>Fecha</th><th>Nombre</th><th>Estrellas</th><th>Opinión</th><th>Estado</th><th class="tc">Acción</th></tr></thead><tbody>${its.length ? its.map(o => `<tr>
+    <td class="mono" style="white-space:nowrap">${esc(o.creado)}</td><td>${esc(o.nombre)}</td><td style="color:#f5a623;white-space:nowrap">${est(o.estrellas)}</td>
+    <td style="max-width:420px;white-space:pre-line">${esc(o.comentario || '')}${o.motivo ? `<div class="tdim" style="font-size:12px">${esc(o.motivo)}</div>` : ''}</td>
+    <td>${etq[o.estado] || esc(o.estado)}</td>
+    <td class="tc">${o.estado === 'publicada' ? `<button class="btn btn-s btn-sm" onclick="resenaCambiar(${Number(o.id)},'oculta')"><i class="fas fa-eye-slash"></i> Ocultar</button>` : o.estado === 'oculta' ? `<button class="btn btn-s btn-sm" onclick="resenaCambiar(${Number(o.id)},'publicada')"><i class="fas fa-eye"></i> Publicar</button>` : ''}</td></tr>`).join('')
+    : '<tr><td class="vacio" colspan="6">Todavía no hay opiniones</td></tr>'}</tbody></table></div>`;
+}
+async function resenaCambiar(id, estado) {
+  if (!await confirmar(estado === 'oculta' ? '¿Ocultar esta opinión? Deja de verse en la tienda.' : '¿Volver a publicar esta opinión en la tienda?')) return;
+  await rpc('resena_estado', { p_id: id, p_estado: estado }); toast(estado === 'oculta' ? 'Opinión oculta' : 'Opinión publicada', 'g'); await resenasCargar();
+}
