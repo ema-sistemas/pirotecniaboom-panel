@@ -428,7 +428,7 @@ const MENU = [
   { s: 'Stock', it: [['productos', 'Productos y precios', 'box-open'], ['stock', 'Remitos y stock', 'boxes-stacked']] },
   { s: 'Maestros', it: [['clientes', 'Clientes', 'users'], ['proveedores', 'Proveedores', 'truck', true], ['categorias', 'Categorías', 'tags'], ['ofertas', 'Ofertas', 'percent'], ['descuentos', 'Descuentos por monto', 'tag', true], ['tiposgasto', 'Tipos de gasto', 'folder-tree'], ['conceptos', 'Conceptos de gasto', 'list-check'], ['medios', 'Medios de pago', 'credit-card', true], ['cuentas', 'Cuentas bancarias', 'piggy-bank', true]] },
   { s: 'Reportes', it: [['resultados', 'Estado de resultados', 'chart-line', true], ['rventas', 'Ventas por producto', 'chart-column'], ['visitas', 'Visitas de la tienda', 'eye', true], ['resenas', 'Opiniones de la tienda', 'star', true], ['ivacompras', 'Libro IVA Compras', 'book-open', true]] },
-  { s: 'Sistema', it: [['usuarios', 'Usuarios', 'user-shield', true], ['empresa', 'Datos de la empresa', 'building', true], ['miclave', 'Mi contraseña', 'key']] },
+  { s: 'Sistema', it: [['usuarios', 'Usuarios', 'user-shield', true], ['empresa', 'Datos de la empresa', 'building', true], ['sucursales', 'Sucursales', 'store', true], ['miclave', 'Mi contraseña', 'key']] },
 ];
 const PAGINAS = {};
 function armarMenu() {
