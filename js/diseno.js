@@ -150,8 +150,8 @@ function disEstilos() {
   .dis-form .fg{margin-bottom:10px}.dis-item{border:1px solid #eee;border-radius:10px;margin-bottom:8px}.dis-item>summary{padding:10px;cursor:pointer;display:flex;gap:8px;align-items:center;list-style:none}
   .dis-item>summary::-webkit-details-marker{display:none}.dis-item[open]>summary{border-bottom:1px solid #eee}.dis-item .cuerpo{padding:10px}.dis-item .tools{margin-left:auto;display:flex;gap:4px}
   .dis-thumb{width:120px;height:70px;object-fit:cover;border-radius:8px;border:1px solid #ddd;background:#f6f6f6;display:block;margin:6px 0}
-  .dis-prev{position:sticky;top:8px}.dis-marco{height:calc(100vh - 270px);min-height:420px;display:grid;place-items:start center;background:#f3f1f0;overflow:hidden}
-  .dis-marco iframe{border:0;background:#fff;transform-origin:top center}.dis-ro{background:#f7f7f7;border:1px dashed #ccc;border-radius:10px;padding:10px;margin-bottom:12px}
+  .dis-prev{position:sticky;top:8px}.dis-marco{position:relative;height:calc(100vh - 270px);min-height:420px;background:#f3f1f0;overflow:hidden}
+  .dis-marco iframe{position:absolute;top:4px;left:50%;border:0;background:#fff;transform-origin:top center;box-shadow:0 2px 12px #0002}.dis-ro{background:#f7f7f7;border:1px dashed #ccc;border-radius:10px;padding:10px;margin-bottom:12px}
   @media(max-width:1200px){.dis-grid{grid-template-columns:200px 1fr}.dis-prev{grid-column:1/-1;position:static}}
   @media(max-width:760px){.dis-grid{grid-template-columns:1fr}.dis-secs{flex-direction:row;overflow:auto;position:static;max-height:none}.dis-secs button{white-space:nowrap}}`;
   document.head.append(st);
@@ -290,7 +290,7 @@ function disMarco() {
   DISP.listo = false;
   m.innerHTML = `<iframe id="dis_if" title="Vista previa de la tienda" src="${DIS_TIENDA}?vista=diseno&t=${Date.now()}" style="width:${ancho}px;height:${alto}px"></iframe>`;
   const f = $('dis_if'); DISP.frame = f;
-  const escalar = () => { const k = Math.min(1, (m.clientWidth - 8) / ancho, (m.clientHeight - 8) / alto); f.style.transform = 'scale(' + k + ')'; };
+  const escalar = () => { const k = Math.max(0.1, Math.min(1, (m.clientWidth - 8) / ancho, (m.clientHeight - 8) / alto)); f.style.transform = 'translateX(-50%) scale(' + k + ')'; };
   escalar(); new ResizeObserver(escalar).observe(m);
 }
 window.addEventListener('message', e => { if (e.origin === new URL(DIS_TIENDA).origin && e.data && e.data.tipo === 'diseno-listo') { DISP.listo = true; disEnviarPrevia(); } });
