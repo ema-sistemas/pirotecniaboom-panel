@@ -197,6 +197,7 @@ const CAMPOS_PRODUCTO = [
   { k: 'displays_por_bulto', l: 'Display por bulto', t: 'num', ayuda: 'Para los que vienen en displays/paquetes (ej. artículos variados). En el catálogo sale “Bulto: 12 displays”.' },
   { k: 'display', l: 'Display (presentación del bulto)', ph: 'Ej: 10 displays de 12 unidades', ayuda: 'Cuántos displays y de cuántas unidades trae el bulto. Se ve en el catálogo Mayorista, en “Ver más”.' },
   { k: 'proveedor_principal_id', l: 'Proveedor principal', t: 'proveedor', labelK: 'proveedor' },
+  { k: 'marca', l: 'Marca', ph: 'Ej: Pow', ayuda: 'Marca del artículo. Si la dejás vacía, en las notas de crédito y comprobantes se usa el proveedor principal.' },
   { k: 'stock_minimo', l: 'Stock mínimo (aviso)', t: 'num', def: 0 },
   { k: 'codigo_barras', l: 'Código de barras' },
   { k: 'uso', l: 'Uso', t: 'sel', op: [['libre', 'Venta libre'], ['profesional', 'Uso profesional']], vacio: false },
