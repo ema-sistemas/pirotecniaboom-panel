@@ -337,36 +337,145 @@ async function pdfComprobante(id) {
 }
 
 /* ----- Nota de crédito / débito ----- */
+/* Importe en formato argentino → centavos enteros. Acepta 144209 · 144.209 · 144.209,00 · 144209,5. Rechaza lo ambiguo y más de 2 decimales. */
+function ncLeerImporte(txt) {
+  const s = String(txt || '').replace(/\s|\$/g, '');
+  if (!s) return { error: '' };
+  let ent, dec = '';
+  let m = s.match(/^(\d{1,3}(?:\.\d{3})+)(?:,(\d{1,2}))?$/);
+  if (m) { ent = m[1].replace(/\./g, ''); dec = m[2] || ''; }
+  else if ((m = s.match(/^(\d+)(?:,(\d{1,2}))?$/))) { ent = m[1]; dec = m[2] || ''; }
+  else if (/^(?:\d{1,3}(?:\.\d{3})+|\d+),\d{3,}$/.test(s)) return { error: 'Más de 2 decimales: no se redondea. Corregí el importe.' };
+  else return { error: 'Formato no válido. Escribilo así: 144.209,00 o 144209' };
+  const c = Number(ent) * 100 + Number((dec + '00').slice(0, 2));
+  if (!Number.isSafeInteger(c) || c <= 0) return { error: 'El importe tiene que ser mayor a cero.' };
+  return { centavos: c };
+}
+const ncNorm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const NC_CSS = `<style>
+.nc-buscar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:8px}.nc-buscar input{max-width:440px}
+.nc-g{max-height:52vh;overflow:auto;border:1px solid var(--bd,#e5dcd9);border-radius:8px}
+.nc-t{border-collapse:separate;border-spacing:0;width:100%;font-size:13px}
+.nc-t th{position:sticky;top:0;z-index:1;background:#510c11;color:#fff;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.3px;padding:9px 8px;white-space:nowrap}
+.nc-t td{padding:8px;border-bottom:1px solid #eee5e2;vertical-align:middle}
+.nc-t .n{text-align:right;white-space:nowrap}.nc-t th.n{text-align:right}
+.nc-t .cod{font-family:ui-monospace,monospace;font-weight:700;color:#791521;white-space:nowrap}
+.nc-t .prod{font-weight:600;min-width:220px}.nc-t .pres{color:#6e3100;font-weight:600}
+.nc-t small{display:block;color:#7a6b67;font-weight:400}.nc-t tr.on{background:#fff6cf}.nc-t tr.agotado{opacity:.55}
+.nc-t input.nc-q{width:84px;text-align:right}.nc-sd{color:#a08f8a;font-style:italic;font-weight:400}
+.nc-tag{display:inline-block;font-size:10px;font-weight:600;border-radius:4px;padding:1px 5px;margin-left:4px;background:#f1ebe9;color:#6b5a55}
+.nc-tag.baja{background:#fde3e3;color:#9b1c1c}
+.nc-res{display:grid;grid-template-columns:auto auto;gap:4px 18px;justify-content:end;margin-top:8px}.nc-res span:nth-child(even){text-align:right;font-family:ui-monospace,monospace}
+.nc-modo{display:flex;gap:18px;flex-wrap:wrap;margin:4px 0 10px}.nc-ayuda{font-size:12px;color:#6b5a55;margin-top:4px}
+.nc-tot .row.big span{white-space:nowrap}
+.nc-err{color:#b91c1c;font-size:12px;margin-top:4px;min-height:16px}
+@media(max-width:900px){.nc-g{max-height:none;overflow:visible;border:none}.nc-t thead{display:none}.nc-t,.nc-t tbody{display:block}
+.nc-t tr{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;border:1px solid #e4d9d4;border-radius:10px;margin-bottom:10px;padding:12px}
+.nc-t td{padding:0;border:none;text-align:left!important}.nc-t td:before{content:attr(data-t);display:block;font-size:10px;font-weight:600;text-transform:uppercase;color:#7a6b67;margin-bottom:2px}
+.nc-t td.prod{grid-column:1/-1;grid-row:1;font-size:15px;min-width:0}.nc-t td.pres{grid-column:1/-1}.nc-t tr[hidden]{display:none}.nc-t input.nc-q{width:100%}}
+</style>`;
 async function ncNueva(origenId) {
-  const d = await rpc('comprobante_detalle', { p_id: origenId }); const mid = 'nc' + uid();
-  const its = d.items.filter(i => Number(i.cantidad) - Number(i.devuelto) > 0);
-  const o = showModal(modalHdr('Nota de crédito sobre ' + esc(d.numero) + ' · ' + esc(d.cliente.nombre)) + `<div class="mb2">
+  const [d, rs] = await Promise.all([rpc('comprobante_detalle', { p_id: origenId }), rpc('nc_renglones', { p_id: origenId })]);
+  const mid = 'nc' + uid(), clave = (crypto.randomUUID ? crypto.randomUUID() : null);
+  const sd = '<span class="nc-sd">Sin dato</span>';
+  const resto = r => Math.max(0, Number(r.cantidad) - Number(r.devuelto));
+  const quedan = rs.filter(r => resto(r) > 0).length;
+  const fila = (r, i) => {
+    const max = resto(r), cat = r.de_catalogo ? ' <span class="nc-tag" title="Esta venta es anterior a la copia de datos: se completó con el catálogo actual por el mismo artículo">dato del catálogo actual</span>' : '';
+    return `<tr data-i="${i}" class="${max ? '' : 'agotado'}">
+      <td class="cod" data-t="Código">${r.codigo ? esc(r.codigo) : sd}</td>
+      <td class="prod" data-t="Producto">${r.producto ? esc(r.producto) : sd}${r.producto_eliminado ? ' <span class="nc-tag baja">dado de baja</span>' : ''}${cat}</td>
+      <td data-t="Marca">${r.marca ? esc(r.marca) : sd}</td>
+      <td class="pres" data-t="Presentación del display">${r.presentacion ? esc(r.presentacion) : sd}</td>
+      <td class="n" data-t="Vendido">${fmtN(r.cantidad)}<small>${esc(r.unidad || '')}</small></td>
+      <td class="n" data-t="Ya acreditado">${fmtN(r.devuelto)}</td>
+      <td class="n" data-t="Importe unit.">${fmt(r.unitario)}</td>
+      <td class="n" data-t="A acreditar"><input type="number" min="0" max="${max}" step="any" inputmode="decimal" class="fi mono nc-q" data-i="${i}" value="0" ${max ? '' : 'disabled'} aria-label="A acreditar ${esc(r.codigo || '')} ${esc(r.presentacion || '')} renglón ${i + 1}"></td></tr>`;
+  };
+  const o = showModal(modalHdr('Nota de crédito sobre ' + esc(d.numero) + ' · ' + esc(d.cliente.nombre)) + NC_CSS + `<div class="mb2">
     <div class="alert al-i">La venta no se modifica ni se anula: la nota de crédito la revierte total o parcialmente. Primero cancela el saldo de esa venta.</div>
     <div class="tabs" style="margin:-4px 0 10px;border-radius:6px"><span class="tab active" data-t="prod">Por productos</span><span class="tab" data-t="imp">Por importe (bonificación)</span></div>
-    <div id="${mid}_prod">${grilla('g_nc', [{ t: 'Producto', k: 'producto' }, { t: 'Vendido', k: 'cantidad', f: 'n', cls: 'tr' }, { t: 'Ya acreditado', k: 'devuelto', f: 'n', cls: 'tr' }, { t: 'Importe unit.', k: 'u', f: r => fmt(Number(r.total) / Number(r.cantidad)), cls: 'tr' }, { t: 'A acreditar', k: 'x', f: r => `<input type="number" min="0" max="${Number(r.cantidad) - Number(r.devuelto)}" step="any" class="fi mono nc-q" data-id="${r.id}" data-u="${Number(r.total) / Number(r.cantidad)}" style="width:90px" value="0">` }], its, { vacio: 'No queda nada por acreditar en este comprobante.' })}
-      <div class="flex jb aic mt3"><label class="chk"><input type="checkbox" id="${mid}_dev" checked> Vuelve la mercadería al stock</label><button class="btn btn-s btn-sm" id="${mid}_todo">Acreditar todo</button></div></div>
-    <div id="${mid}_imp" class="hidden"><div class="fr"><div class="fg"><label class="fl">Importe NETO a acreditar (sin IVA)</label><input id="${mid}_neto" type="number" step="0.01" min="0" class="fi mono"></div><div class="fg"><label class="fl">Total con IVA 21%</label><input id="${mid}_netof" class="fi mono" readonly></div></div></div>
+    <div id="${mid}_prod">
+      <div class="nc-buscar"><input type="search" id="${mid}_bus" class="fi" placeholder="Buscar código, producto, marca o presentación" aria-label="Buscar renglones"><b id="${mid}_cnt" role="status"></b></div>
+      <div class="nc-g"><table class="nc-t"><thead><tr><th>Código</th><th>Producto</th><th>Marca</th><th>Presentación del display</th><th class="n">Vendido</th><th class="n">Ya acreditado</th><th class="n">Importe unit.</th><th class="n">A acreditar</th></tr></thead>
+        <tbody>${rs.map(fila).join('')}</tbody></table>
+        <p class="ss hidden" id="${mid}_vac" style="text-align:center;padding:14px">No hay coincidencias. Probá con otro código o nombre.</p>
+        ${quedan ? '' : '<p class="ss" style="text-align:center;padding:14px">No queda nada por acreditar en este comprobante.</p>'}</div>
+      <div class="flex jb aic mt3" style="flex-wrap:wrap;gap:8px"><label class="chk"><input type="checkbox" id="${mid}_dev" checked> Vuelve la mercadería al stock</label>
+        <div><button class="btn btn-s btn-sm" id="${mid}_lim">Limpiar</button> <button class="btn btn-s btn-sm" id="${mid}_todo">Acreditar todo</button></div></div>
+      <div class="nc-ayuda">Las cantidades son en la presentación vendida. «Acreditar todo» toma todos los renglones de la venta, también los que oculta la búsqueda.</div></div>
+    <div id="${mid}_imp" class="hidden">
+      <div class="nc-modo"><label class="chk"><input type="radio" name="${mid}_m" value="FINAL" checked> Importe final (IVA incluido)</label><label class="chk"><input type="radio" name="${mid}_m" value="NETO"> Importe neto + IVA</label></div>
+      <div class="fr"><div class="fg"><label class="fl req">Importe a acreditar</label><input id="${mid}_imp_v" type="text" inputmode="decimal" class="fi mono" placeholder="Ej: 144.209,00" autocomplete="off">
+        <div class="nc-ayuda" id="${mid}_imp_a">El monto ingresado es el total que se acreditará.</div><div class="nc-err" id="${mid}_imp_e"></div></div>
+        <div class="fg"><div class="nc-res" id="${mid}_imp_r"><span>Neto</span><span>—</span><span>IVA incluido</span><span>—</span><span><b>Total nota de crédito</b></span><span><b>—</b></span></div></div></div></div>
     <div class="fr mt3"><div class="fg"><label class="fl req">Motivo</label><input id="${mid}_mot" class="fi" placeholder="Ej: devolución por falla"></div>
     <div class="fg"><label class="fl">Lo que sobre después de cancelar la venta</label><select id="${mid}_rei" class="fs"><option value="">Queda a favor del cliente / se aplica a otras deudas</option><option value="1">Se le devuelve en efectivo (sale de caja)</option><option value="2">Se le devuelve por transferencia</option></select></div></div>
     <div class="fg hidden" id="${mid}_cta_w"><label class="fl">Cuenta de la que sale la transferencia</label><select id="${mid}_cta" class="fs">${OPC.cuentas().map(c => `<option value="${c[0]}">${esc(c[1])}</option>`).join('')}</select></div>
-    <div class="tot-box mt3" style="margin-left:auto;max-width:300px"><div class="row big"><span>Total NC aprox.</span><span class="mono" id="${mid}_tot">$ 0,00</span></div></div>
+    <div class="tot-box nc-tot mt3" style="margin-left:auto;max-width:440px"><div class="row big"><span>Total nota de crédito</span><span class="mono" id="${mid}_tot">$ 0,00</span></div><div class="row" id="${mid}_apl" style="font-size:12px"></div></div>
   </div><div class="mf"><button class="btn btn-s" onclick="closeModal(this)">Cancelar</button><button class="btn btn-p" id="${mid}_ok"><i class="fas fa-check"></i> Emitir nota de crédito</button></div>`, 'md-xl');
-  let modo = 'prod';
-  const recalc = () => { let t = 0; if (modo === 'prod') o.querySelectorAll('.nc-q').forEach(q => t += Number(q.value || 0) * Number(q.dataset.u)); else { t = Number($(mid + '_neto').value || 0) * 1.21; $(mid + '_netof').value = fmt(t); } $(mid + '_tot').textContent = fmt(t); };
+  let modo = 'prod', prev = null, prevSeq = 0, tPrev = null;
+  const qs = [...o.querySelectorAll('.nc-q')], trs = [...o.querySelectorAll('.nc-t tbody tr')];
+  const busc = rs.map(r => ncNorm([r.codigo, r.producto, r.marca, r.presentacion].join(' ')));
+  const modoImp = () => o.querySelector(`input[name="${mid}_m"]:checked`).value;
+  const limitar = q => { const max = Number(q.max), v = Number(q.value); if (q.value === '' || isNaN(v) || v < 0) q.value = 0; else if (v > max) q.value = max; };
+  const recalcProd = () => {
+    let t = 0, n = 0, ocultos = 0, vis = 0; const f = ncNorm($(mid + '_bus').value.trim()).split(/\s+/).filter(Boolean);
+    trs.forEach((tr, i) => { tr.hidden = !f.every(x => busc[i].includes(x)); if (!tr.hidden) vis++; const q = Number(qs[i].value || 0); tr.classList.toggle('on', q > 0); t += q * Number(rs[i].unitario); if (q > 0) { n++; if (tr.hidden) ocultos++; } });
+    $(mid + '_cnt').textContent = 'Renglones seleccionados: ' + n + (ocultos ? ' (' + ocultos + ' ocultos por la búsqueda)' : '');
+    $(mid + '_vac').classList.toggle('hidden', vis > 0 || !rs.length);
+    $(mid + '_tot').textContent = fmt(Math.round(t * 100) / 100); $(mid + '_apl').textContent = '';
+  };
+  const pintarPrev = () => {
+    const r = $(mid + '_imp_r'), fin = modoImp() === 'FINAL';
+    r.innerHTML = `<span>Neto</span><span>${prev ? fmt(prev.neto) : '—'}</span><span>${fin ? 'IVA incluido' : 'IVA'}</span><span>${prev ? fmt(prev.iva) : '—'}</span><span><b>Total nota de crédito</b></span><span><b>${prev ? fmt(prev.total) : '—'}</b></span>`;
+    $(mid + '_tot').textContent = prev ? fmt(prev.total) : '$ 0,00';
+    $(mid + '_apl').textContent = prev ? 'Cancela de la venta ' + fmt(prev.aplica_a_venta) + (Number(prev.remanente) ? ' · sobran ' + fmt(prev.remanente) : '') : '';
+  };
+  const pedirPrev = async () => {
+    const e = $(mid + '_imp_e'), x = ncLeerImporte($(mid + '_imp_v').value), seq = ++prevSeq;
+    $(mid + '_imp_a').classList.toggle('hidden', modoImp() !== 'FINAL');
+    prev = null; e.textContent = x.error || ''; pintarPrev();
+    if (!x.centavos) return;
+    try {
+      const r = await rpc('nc_vista_previa', { p: { origen_id: origenId, modo: modoImp(), importe_centavos: x.centavos } }, { silencio: true });
+      if (seq !== prevSeq) return;
+      prev = { ...r, centavos: x.centavos, modo: modoImp() };
+      if (r.excede) { e.textContent = 'Supera lo que queda por acreditar de esta venta (' + fmt(r.acreditable) + ').'; prev.bloqueado = true; }
+      pintarPrev();
+    } catch (er) { if (seq === prevSeq) e.textContent = er.message; }
+  };
+  const recalc = () => modo === 'prod' ? recalcProd() : pedirPrev();
   o.querySelectorAll('.tab').forEach(t => t.onclick = () => { modo = t.dataset.t; o.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x === t)); $(mid + '_prod').classList.toggle('hidden', modo !== 'prod'); $(mid + '_imp').classList.toggle('hidden', modo !== 'imp'); recalc(); });
-  o.querySelectorAll('.nc-q').forEach(q => q.oninput = recalc); $(mid + '_neto').oninput = recalc;
-  $(mid + '_todo').onclick = () => { o.querySelectorAll('.nc-q').forEach(q => q.value = q.max); recalc(); };
+  qs.forEach(q => { q.oninput = () => { if (q.value !== '') limitar(q); recalcProd(); }; q.onblur = () => { limitar(q); recalcProd(); }; });
+  $(mid + '_bus').oninput = recalcProd;
+  $(mid + '_lim').onclick = () => { qs.forEach(q => q.value = 0); recalcProd(); };
+  $(mid + '_todo').onclick = async () => {
+    const ocultos = trs.filter((tr, i) => tr.hidden && Number(qs[i].max) > 0).length;
+    if (ocultos && !await confirmar(`Hay una búsqueda activa. «Acreditar todo» carga el total de <b>todos los renglones de la venta</b>, también los <b>${ocultos}</b> que la búsqueda oculta.<br>¿Continuar?`, { ok: 'Acreditar todo' })) return;
+    qs.forEach(q => q.value = q.max); recalcProd();
+  };
+  $(mid + '_imp_v').oninput = () => { clearTimeout(tPrev); tPrev = setTimeout(pedirPrev, 350); };
+  o.querySelectorAll(`input[name="${mid}_m"]`).forEach(r => r.onchange = pedirPrev);
   $(mid + '_rei').onchange = () => $(mid + '_cta_w').classList.toggle('hidden', $(mid + '_rei').value !== '2');
   $(mid + '_ok').onclick = async () => {
     const p = { origen_id: origenId, motivo: val(mid + '_mot') };
     if (!p.motivo) return toast('El motivo es obligatorio.', 'r');
-    if (modo === 'prod') { p.items = [...o.querySelectorAll('.nc-q')].filter(q => Number(q.value) > 0).map(q => ({ item_id: Number(q.dataset.id), cantidad: Number(q.value) })); p.devuelve_mercaderia = $(mid + '_dev').checked; if (!p.items.length) return toast('Indicá las cantidades a acreditar.', 'r'); }
-    else { p.importe_neto = Number($(mid + '_neto').value || 0); if (!p.importe_neto) return toast('Indicá el importe.', 'r'); }
+    if (modo === 'prod') { p.items = qs.map((q, i) => ({ item_id: Number(rs[i].id), cantidad: Number(q.value) })).filter(x => x.cantidad > 0); p.devuelve_mercaderia = $(mid + '_dev').checked; if (!p.items.length) return toast('Indicá las cantidades a acreditar.', 'r'); }
+    else {
+      const x = ncLeerImporte($(mid + '_imp_v').value);
+      if (!x.centavos) return toast(x.error || 'Indicá el importe.', 'r');
+      if (!prev || prev.centavos !== x.centavos || prev.modo !== modoImp()) { await pedirPrev(); if (!prev) return; return toast('Revisá el total calculado y volvé a confirmar.', 'b'); }
+      if (prev.bloqueado) return toast('El importe supera lo que queda por acreditar.', 'r');
+      Object.assign(p, { modo: modoImp(), importe_centavos: x.centavos, total_esperado: Number(prev.total) });
+      if (clave) p.clave = clave;
+    }
     if ($(mid + '_rei').value) p.reintegro = { medio_pago_id: $(mid + '_rei').value === '1' ? 1 : 2, cuenta_id: $(mid + '_rei').value === '2' ? Number($(mid + '_cta').value) : null };
     $(mid + '_ok').disabled = true;
     try { const r = await rpc('registrar_nc_venta', { p }); o.remove(); toast('Nota de crédito ' + r.numero + ' por ' + fmt(r.total) + (Number(r.devuelto_en_dinero) ? ' · devuelto ' + fmt(r.devuelto_en_dinero) : '') + (Number(r.queda_a_favor) ? ' · a favor ' + fmt(r.queda_a_favor) : ''), 'g', 7000); if (PAG.id === 'ventas') ventasCargar(); verComprobante(r.comprobante_id); }
-    catch (e) { $(mid + '_ok').disabled = false; }
+    catch (e) { $(mid + '_ok').disabled = false; if (/cambió/.test(e.message || '')) pedirPrev(); }
   };
+  recalcProd();
 }
 async function ndNueva(clienteId, origenId) {
   const mid = 'nd' + uid();
